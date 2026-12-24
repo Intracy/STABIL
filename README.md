@@ -1,14 +1,39 @@
 # STABIL
 
-Live-Bildstabilisierung für IRL-Streams mit Kameras ohne eigene Stabilisierung. Hält beim Gehen die Umgebung ruhig und bei Selfies Gesicht und Oberkörper. Läuft als Filter in OBS oder ohne OBS auf dem Streaming-Server.
+**Ruhiges Bild für IRL-Streams, live und ohne Gimbal.**
 
-Stand: erste Version (0.1). Geprüft mit künstlichem Testmaterial, noch nicht mit echten IRL-Aufnahmen. Hintergründe und Messwerte stehen im [Konzept](KONZEPT.md).
+STABIL gleicht das Wackeln einer Handkamera aus, während du streamst. Beim Gehen bleibt die Umgebung ruhig, bei Selfies Gesicht und Oberkörper. Die Kamera braucht dafür weder eine eigene Stabilisierung noch Gyro-Daten. Du nutzt es als Filter in OBS oder als eigenständiges Programm auf dem Streaming-Server.
 
-## Fertige Pakete
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/vergleich-dark.svg">
+  <img alt="Senkrechte Bildbewegung beim Gehen: ohne STABIL schwankt das Bild um 99 Pixel, mit STABIL um 4 Pixel" src="docs/vergleich-light.svg" width="880">
+</picture>
 
-Jeder Stand wird automatisch gebaut. Auf GitHub unter **Actions** den neuesten Lauf öffnen und unten bei **Artifacts** das eigene System wählen. Darin liegen ein Paket `stabil-obs` (Plugin) und eines `stabil-server` (Programm).
+<sub>Senkrechte Bewegung des Bildes beim Gehen, in Pixeln bei 1080p. Gemessen an einem künstlichen Testclip.</sub>
 
-Voraussetzungen: OBS ab Version 28, auf Windows und Linux ein Prozessor mit AVX2 (Intel ab 2013, AMD ab 2015), auf dem Mac Apple Silicon.
+- **Erkennt Selfies selbst** und wechselt weich zwischen Umgebung und Person.
+- **Schaut 100 ms voraus** und fährt dadurch ruhig in Schwenks hinein.
+- **Zeigt nie schwarze Ränder**, der Beschnitt ist eine feste Grenze.
+- **Läuft lokal**, geschrieben in Rust. Auch die Gesichtserkennung braucht keine Cloud.
+
+> [!NOTE]
+> Version 0.1: Mit echten IRL-Aufnahmen und auf Windows-OBS ist STABIL noch nicht erprobt. Verfahren und Messwerte stehen im [Konzept](KONZEPT.md).
+
+**Inhalt:** [Herunterladen](#herunterladen) · [OBS-Plugin](#obs-plugin) · [Streaming-Server](#auf-dem-streaming-server) · [Aufnahmetipps](#tipps-für-die-aufnahme) · [Selbst bauen](#selbst-bauen)
+
+## Herunterladen
+
+1. Bei GitHub anmelden und die [Builds von `main`](https://github.com/Intracy/STABIL/actions/workflows/build.yml?query=branch%3Amain) öffnen.
+2. Den neuesten Lauf anklicken und unten bei **Artifacts** das eigene System wählen.
+3. Entpacken. Darin liegen `stabil-obs` (Plugin) und `stabil-server` (Programm).
+
+| System | Voraussetzung | Fertiges Paket |
+|---|---|---|
+| Windows | Prozessor mit AVX2 (Intel ab 2013, AMD ab 2015) | ja |
+| Linux | Prozessor mit AVX2 | ja |
+| macOS | Apple Silicon | steht noch aus |
+
+Das Plugin braucht OBS ab Version 28.
 
 ## OBS-Plugin
 
@@ -89,4 +114,4 @@ cargo build --release
 | `crates/stabil-obs` | OBS-Plugin |
 | `crates/stabil` | Eigenständiges Programm |
 
-Die Gesichtserkennung nutzt das Modell [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT-Lizenz). Sie läuft komplett lokal, es werden keine Bilder gespeichert oder verschickt.
+Die Gesichtserkennung nutzt das Modell [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT-Lizenz).
