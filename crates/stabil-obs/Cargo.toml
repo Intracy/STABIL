@@ -1,0 +1,17 @@
+[package]
+name = "stabil-obs"
+description = "STABIL als Filter für OBS Studio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[lib]
+name = "stabil_obs"
+crate-type = ["cdylib"]
+# Die OBS-Funktionen gibt es erst, wenn OBS das Plugin lädt
+test = false
+doctest = false
+
+[dependencies]
+stabil-core = { path = "../stabil-core" }

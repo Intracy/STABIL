@@ -1,0 +1,10 @@
+[package]
+name = "stabil"
+description = "STABIL als eigenständige Komponente: SRT/RTMP/Datei hinein, stabilisiert heraus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+stabil-core = { path = "../stabil-core" }
+clap = { version = "4", features = ["derive"] }

@@ -1,0 +1,9 @@
+[package]
+name = "stabil-core"
+description = "Live-Bildstabilisierung: Bewegungsmessung, Personenbezug und vorausschauende Kamerafahrt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tract-onnx = "0.23"
