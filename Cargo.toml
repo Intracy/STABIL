@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/stabil-core", "crates/stabil", "crates/stabil-obs"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# Auch bei Tests brauchbar schnell
+[profile.dev]
+opt-level = 2

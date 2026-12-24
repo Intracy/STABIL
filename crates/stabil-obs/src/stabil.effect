@@ -1,0 +1,93 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float4 row_x;       // sx = x*a + y*b + c, w = Bildbreite
+uniform float4 row_y;       // sy = x*d + y*e + f, w = Bildhöhe
+uniform float4 texel;       // xy = Größe eines Quellpixels, zw = Abstand der Messpunkte
+uniform float multiplier;
+
+sampler_state linear_clamp {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData v_out;
+	v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	v_out.uv = v_in.uv;
+	return v_out;
+}
+
+float3 srgb_to_linear(float3 v)
+{
+	float3 low = v / 12.92;
+	float3 high = pow(abs(v + 0.055) / 1.055, float3(2.4, 2.4, 2.4));
+	return float3(v.r <= 0.04045 ? low.r : high.r, v.g <= 0.04045 ? low.g : high.g, v.b <= 0.04045 ? low.b : high.b);
+}
+
+// Catmull-Rom mit neun bilinearen Zugriffen, damit das skalierte Bild scharf bleibt
+float4 PSStabil(VertData v_in) : TARGET
+{
+	float2 p = v_in.uv * float2(row_x.w, row_y.w);
+	float2 s = float2(p.x * row_x.x + p.y * row_x.y + row_x.z, p.x * row_y.x + p.y * row_y.y + row_y.z);
+
+	float2 c = floor(s - 0.5) + 0.5;
+	float2 f = s - c;
+	float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+	float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+	float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+	float2 w3 = f * f * (-0.5 + 0.5 * f);
+	float2 w12 = w1 + w2;
+	float2 t0 = (c - 1.0) * texel.xy;
+	float2 t3 = (c + 2.0) * texel.xy;
+	float2 t12 = (c + w2 / w12) * texel.xy;
+
+	float4 sum = float4(0.0, 0.0, 0.0, 0.0);
+	sum += image.Sample(linear_clamp, float2(t0.x, t0.y)) * (w0.x * w0.y);
+	sum += image.Sample(linear_clamp, float2(t12.x, t0.y)) * (w12.x * w0.y);
+	sum += image.Sample(linear_clamp, float2(t3.x, t0.y)) * (w3.x * w0.y);
+	sum += image.Sample(linear_clamp, float2(t0.x, t12.y)) * (w0.x * w12.y);
+	sum += image.Sample(linear_clamp, float2(t12.x, t12.y)) * (w12.x * w12.y);
+	sum += image.Sample(linear_clamp, float2(t3.x, t12.y)) * (w3.x * w12.y);
+	sum += image.Sample(linear_clamp, float2(t0.x, t3.y)) * (w0.x * w3.y);
+	sum += image.Sample(linear_clamp, float2(t12.x, t3.y)) * (w12.x * w3.y);
+	sum += image.Sample(linear_clamp, float2(t3.x, t3.y)) * (w3.x * w3.y);
+	sum = saturate(sum);
+	return float4(srgb_to_linear(sum.rgb) * multiplier, sum.a);
+}
+
+// Kleines Graubild für die Bewegungsmessung, 4 x 4 Quellpixel je Messpunkt
+float4 PSLuma(VertData v_in) : TARGET
+{
+	float2 o = texel.zw;
+	float3 c = image.Sample(linear_clamp, v_in.uv + float2(-o.x, -o.y)).rgb
+	         + image.Sample(linear_clamp, v_in.uv + float2( o.x, -o.y)).rgb
+	         + image.Sample(linear_clamp, v_in.uv + float2(-o.x,  o.y)).rgb
+	         + image.Sample(linear_clamp, v_in.uv + float2( o.x,  o.y)).rgb;
+	float y = dot(c, float3(0.2126, 0.7152, 0.0722)) * 0.25;
+	return float4(y, y, y, 1.0);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSStabil(v_in);
+	}
+}
+
+technique Luma
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSLuma(v_in);
+	}
+}

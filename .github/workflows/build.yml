@@ -1,0 +1,69 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows }
+          - { os: macos-latest, name: macos-apple-silicon }
+          - { os: ubuntu-22.04, name: linux }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Tests
+        run: cargo test --release --locked -p stabil-core -p stabil
+      - name: Build
+        run: cargo build --release --locked
+      - name: Shader mit dem Windows-Compiler prüfen
+        if: runner.os == 'Windows'
+        run: python .github/scripts/check_effect.py
+      - name: Paket für OBS und Server
+        run: |
+          mkdir -p dist/obs dist/server
+          case "$RUNNER_OS" in
+            Windows)
+              mkdir -p dist/obs/stabil/bin/64bit
+              cp target/release/stabil_obs.dll dist/obs/stabil/bin/64bit/stabil.dll
+              cp target/release/stabil.exe dist/server/ ;;
+            macOS)
+              app=dist/obs/stabil.plugin/Contents
+              mkdir -p "$app/MacOS"
+              cp target/release/libstabil_obs.dylib "$app/MacOS/stabil"
+              cp crates/stabil-obs/Info.plist "$app/Info.plist"
+              codesign --force --sign - dist/obs/stabil.plugin
+              cp target/release/stabil dist/server/ ;;
+            Linux)
+              mkdir -p dist/obs/stabil/bin/64bit
+              cp target/release/libstabil_obs.so dist/obs/stabil/bin/64bit/stabil.so
+              cp target/release/stabil dist/server/ ;;
+          esac
+          cp crates/stabil-core/models/LICENSE-YuNet.txt dist/server/
+          # tar erhält unter macOS und Linux die Ausführrechte
+          for part in obs server; do
+            if [ "$RUNNER_OS" = Windows ]; then
+              (cd dist/$part && 7z a -bso0 ../stabil-$part-${{ matrix.name }}.zip .)
+            else
+              tar -czf dist/stabil-$part-${{ matrix.name }}.tar.gz -C dist/$part .
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stabil-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error

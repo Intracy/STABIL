@@ -1,6 +1,6 @@
 # STABIL: Live-Bildstabilisierung für IRL-Streams
 
-Konzept, Stand 24.12.2026. Es gibt noch keinen Code. Zahlen mit „gemessen“ oder „simuliert“ stammen aus eigenen Vorversuchen (Abschnitt 9), Zahlen mit „Ziel“ oder „geschätzt“ sind noch nicht belegt.
+Stand 24.12.2026. Version 0.1 ist gebaut, Bedienung siehe [README](README.md). Alle Messwerte stammen von künstlichem Testmaterial (Abschnitt 9). Der Test mit echten IRL-Aufnahmen steht noch aus.
 
 ## 1. Kurzfassung
 
@@ -13,9 +13,12 @@ STABIL sitzt auf dem Streaming-Server zwischen Empfang und Ausspielung. Es misst
 | Beschnitt | 12 % als Standard | Mehr brachte in der Simulation kaum etwas |
 | Sprache | Rust | Rattle ist dafür ungeeignet, siehe Abschnitt 7 |
 | RockSteady | Nicht übernehmbar | Geschlossene Technik von DJI, siehe Abschnitt 3 |
-| Aufbau | Eigener Rechenkern, getrennt vom Videoprogramm | Derselbe Kern passt in OBS und in einen Server ohne Oberfläche |
+| Aufbau | Ein Rechenkern, zwei Varianten: OBS-Plugin und eigenständiges Programm | Gleiches Verhalten in OBS und auf dem Server |
+| Selfies | Gesicht und Oberkörper haben Vorrang vor dem Hintergrund | Sonst wackelt die Person stärker als im Original, siehe Abschnitt 9 |
 
 ## 2. Ziel und Grenzen
+
+**Ausgangslage:** Die Kamera hat keine eigene Live-Stabilisierung und liefert keine Gyro-Daten. Gefilmt werden die Umgebung und die eigene Person.
 
 **Ziel:** ein für Zuschauer angenehmes, ruhiges Bild beim Stehen, Gehen und Schwenken mit einer kleinen Kamera auf einem Handstativ.
 
@@ -25,7 +28,7 @@ STABIL sitzt auf dem Streaming-Server zwischen Empfang und Ausspielung. Es misst
 
 - Eingang 1080p oder höher mit 30 oder 60 Bildern pro Sekunde
 - Rechenzeit pro Bild höchstens 8 ms (Ziel). Bei 60 Bildern pro Sekunde stehen 16,7 ms zur Verfügung.
-- Zusätzliche Verzögerung insgesamt höchstens 120 ms im Standardmodus (Ziel)
+- Verzögerung im Standardmodus: 100 ms Vorausschau. In OBS kommen zwei Bilder für Auslesen und Messung dazu, zusammen 133 ms bei 60 fps und 167 ms bei 30 fps.
 - Nie schwarze Ränder, nie ein Aussetzer: Im Zweifel geht das Bild unstabilisiert, aber im gleichen Ausschnitt weiter.
 
 **Was 12 % Beschnitt bedeuten:** 88 % des Bildes bleiben, also 6 % Reserve pro Seite. Bei 1080p sind das 115 Pixel links und rechts sowie 65 Pixel oben und unten. Drehung kostet zusätzlich: 1° Verkippung braucht an den Bildecken rund 17 Pixel in der Höhe.
@@ -36,7 +39,7 @@ STABIL sitzt auf dem Streaming-Server zwischen Empfang und Ausspielung. Es misst
 
 | Lösung | Was sie kann | Für uns |
 |---|---|---|
-| **RockSteady** (DJI, nicht GoPro) und **HyperSmooth** (GoPro) | Stabilisierung direkt in der Kamera | Kein offener Code, Umbau nicht möglich. Dient als Vergleichsmaßstab. |
+| **RockSteady** (DJI, nicht GoPro) und **HyperSmooth** (GoPro) | Stabilisierung direkt in der Kamera | Kein offener Code, Umbau nicht möglich. Braucht außerdem die Gyro-Daten der Kamera. |
 | **[Gyroflow](https://github.com/gyroflow/gyroflow)** | Sehr gute Stabilisierung aus Gyro-Daten, Kern in Rust, GPL-3.0 | [Live-Betrieb wird nicht unterstützt](https://docs.gyroflow.xyz/app/advanced-usage/live-feed-stabilization), weil es keinen Standard für die Übertragung von Gyro-Daten gibt |
 | **[LiveVisionKit](https://github.com/Crowsinc/LiveVisionKit)** | OBS-Filter mit GPU-Stabilisierung in Echtzeit, GPL-3.0 | Am nächsten an unserem Ziel, aber seit April 2024 archiviert. Gute Referenz. |
 | **[obs-stabilizer](https://github.com/azumag/obs-stabilizer)** | OBS-Filter mit OpenCV auf der CPU, GPL-2.0 | Laut Projekt 10 bis 16 ms pro Bild bei 1080p. Glättet mit gleitendem Mittel oder Kalman-Filter. Sofort als Vergleich nutzbar. |
@@ -45,12 +48,6 @@ STABIL sitzt auf dem Streaming-Server zwischen Empfang und Ausspielung. Es misst
 | **[Minimum Latency Deep Online Stabilization](https://arxiv.org/abs/2212.02073)** (2022), **[LightStab](https://arxiv.org/abs/2602.23141)** (2026) | Neuronale Netze ohne Blick in die Zukunft | Erst prüfen, wenn das klassische Verfahren nicht reicht |
 
 **Eigene Umsetzung statt Umbau:** Gyroflow löst ein anderes Problem, LiveVisionKit wird nicht mehr gepflegt. Wer deren Code übernimmt, übernimmt auch die GPL. Wir nutzen die veröffentlichten Ideen und schreiben den Kern neu.
-
-### Zuerst testen: die Stabilisierung in der Kamera
-
-Kamerainterne Stabilisierung hat zwei Vorteile, die ein Server nicht aufholen kann: Sie kennt die Gyro-Daten und arbeitet vor der Videokompression. Laut einer im [DJI-Forum](https://forum.dji.com/forum.php?mod=viewthread&tid=292612) zitierten Support-Antwort ist RockSteady bei der Osmo Action 3 im Livestream sogar immer aktiv. Ob das für die eigene Kamera gilt, muss ein Test zeigen.
-
-Deshalb vergleicht Phase 0 drei Varianten: nur Kamera, nur Server, beides. Reicht die Kamera allein, wird STABIL kleiner oder überflüssig.
 
 ## 4. Der Algorithmus
 
@@ -93,7 +90,14 @@ Ein einfacher Tiefpass kennt weder die Grenze noch die Zukunft und stößt desha
 
 ### Selfie-Ansicht
 
-Hält man das Handstativ und filmt sich selbst, bewegt sich die Person kaum im Bild, der Hintergrund aber stark. Wird der Hintergrund ruhiggestellt, wackelt die Person. Dafür gibt es zwei Betriebsarten: **Umgebung** (Standard) und **Person** (Messung im Gesichts- und Oberkörperbereich). Einen ähnlichen Weg geht [Steadiface](https://arxiv.org/abs/1905.01382). Eine automatische Umschaltung kommt erst später.
+Hält man das Handstativ und filmt sich selbst, bewegt sich die Person kaum im Bild, der Hintergrund aber stark. Wird der Hintergrund ruhiggestellt, wackelt die Person. Deshalb wechselt bei Selfies der Bezug:
+
+1. **Gesicht finden:** Das kleine Erkennungsnetz YuNet sucht fünfmal pro Sekunde nach Gesichtern, in einem eigenen Thread. Dazwischen wird der Bereich mitverfolgt.
+2. **Selfie erkennen:** Ist ein Gesicht höher als 13 % des Bildes, gilt die Aufnahme als Selfie. Passanten liegen meist darunter.
+3. **Person ruhig halten:** Die Verschiebung kommt aus Punkten auf Augen- und Stirnpartie (doppelt gewichtet) und Oberkörper. Der Mund zählt nicht mit, damit Sprechen nicht stört. Die Drehung kommt weiter aus der Umgebung, sonst würde ein Nicken das Bild kippen.
+4. **Weich wechseln:** Der Übergang dauert eine halbe Sekunde. Dreht sich der Kopf kurz weg, bleibt die Person noch 1,5 Sekunden der Bezug.
+
+Einen ähnlichen Weg geht [Steadiface](https://arxiv.org/abs/1905.01382). Bei Bedarf lässt sich Umgebung oder Person fest einstellen.
 
 ## 5. Warum 100 ms Vorausschau
 
@@ -118,19 +122,18 @@ Simuliert wurden Stehen, Gehen und sechs Schwenks bei 12 % Beschnitt. Die Tabell
 
 Weil IRL-Streams über Mobilfunk ohnehin gepuffert werden, fallen 100 ms für Zuschauer nicht ins Gewicht. Der Ton muss um denselben Wert verzögert werden.
 
-## 6. Zeitbudget pro Bild
+## 6. Rechenzeit pro Bild
 
-| Schritt | Zeit | Stand |
-|---|---|---|
-| Verkleinern und Graubild | 1,4 ms | gemessen, entfällt teilweise, weil Decoder das Helligkeitsbild direkt liefern |
-| Punkte finden | 1,1 ms | gemessen |
-| Punkte verfolgen | 1,5 ms | gemessen |
-| Gemeinsame Bewegung | 0,1 ms | gemessen |
-| Ruhige Fahrt | unter 0,5 ms | geschätzt |
-| Bild ausgeben (GPU) | unter 1 ms | geschätzt |
-| **Summe** | **rund 5,5 ms** | Ziel: höchstens 8 ms |
+Gemessen auf einem Serverprozessor mit 2,3 GHz und zwei Kernen, ohne Grafikkarte.
 
-Gemessen wurde mit OpenCV auf einem einzigen Kern eines Serverprozessors mit 2,3 GHz. Die CPU reicht also für die Messung aus. NVIDIAs Hardware-Einheit für optischen Fluss ist deshalb nicht eingeplant. Sie wäre zudem an einen Hersteller gebunden.
+| Schritt | Zeit |
+|---|---|
+| Messung (Punkte finden, verfolgen, gemeinsame Bewegung) | 2,2 ms |
+| Gesichtserkennung, fünfmal pro Sekunde im eigenen Thread | 4 bis 5 ms je Durchgang |
+| Messung und Planung zusammen, im laufenden OBS | rund 4 ms |
+| Bildausgabe 1080p auf der CPU, zwei Threads (nur ohne OBS) | 6 ms |
+
+Das eigenständige Programm schaffte damit gut 80 Bilder pro Sekunde in 1080p, ohne Empfang und Encoder. In OBS macht die Grafikkarte die Bildausgabe. Deren Zeit ist auf echter Hardware noch nicht gemessen.
 
 ## 7. Technik
 
@@ -148,16 +151,13 @@ Rust liefert die nötige Geschwindigkeit ohne Speicherbereinigung, die Pausen ve
 
 | Baustein | Aufgabe |
 |---|---|
-| `stabil-core` | Der Algorithmus. Bekommt kleine Graubilder mit Zeitstempel und liefert pro Bild eine Korrekturmatrix. Kennt weder Dateien noch Netzwerk noch GPU. |
-| `stabil-cli` | Testprogramm: Videodatei hinein, stabilisierte Datei und Messwerte heraus |
-| `stabil-obs` | Filter für OBS. Nutzt die Grafikschicht von OBS, das Bild bleibt auf der GPU. |
-| `stabil-gst` | Alternative für einen Server ohne Oberfläche, als GStreamer-Element |
+| `stabil-core` | Der Algorithmus. Bekommt kleine Graubilder und liefert pro Bild eine Korrektur. Kennt weder Dateien noch Netzwerk noch GPU. |
+| `stabil-obs` | Filter für OBS ab Version 28. Das große Bild bleibt auf der GPU, die Messung läuft im eigenen Thread. |
+| `stabil` | Eigenständiges Programm für den Server: `live` (SRT, RTMP und alles andere, was FFmpeg kann), `pipe` für eigene Ketten, `file` zum Testen. |
 
-Weil der Kern nur eine Matrix liefert, wird das große Bild nie zwischen GPU und Arbeitsspeicher kopiert.
+Das eigenständige Programm nutzt FFmpeg für Empfang und Ausgabe. Bild und Ton werden dabei lückenlos ab null gezählt, dadurch bleiben sie ohne Zeitstempel-Abgleich synchron. Der Preis ist eine zusätzliche Dekodierung und Kodierung. Wer ohnehin OBS auf dem Server nutzt, nimmt deshalb besser das Plugin.
 
-**Empfehlung:** Läuft auf dem Server OBS, kommt zuerst `stabil-obs`. Dort wird ohnehin dekodiert und neu kodiert, es entsteht also kein zusätzlicher Qualitätsverlust. Läuft dort kein OBS, kommt zuerst `stabil-gst`. Der Filter liegt immer vor den Overlays, sonst wackeln diese mit.
-
-**Einstellungen im Betrieb:** Stärke, Beschnitt, Vorausschau, Betriebsart (Umgebung oder Person), An/Aus ohne Bildsprung. Dazu eine Diagnoseansicht mit Punkten, Beschnittreserve und Rechenzeit.
+Der Filter liegt immer vor den Overlays, sonst wackeln diese mit.
 
 ## 8. Was Software nicht retten kann
 
@@ -166,29 +166,30 @@ Weil der Kern nur eine Matrix liefert, wird das große Bild nie zwischen GPU und
 - **Nähe und Tiefe:** Beim Gehen verschieben sich nahe und ferne Dinge unterschiedlich. Eine gemeinsame Korrektur kann nur eine Ebene ruhigstellen.
 - **Niedrige Bitrate:** Blockartefakte stören die Messung und werden durch das Hochskalieren sichtbarer.
 
-## 9. Vorversuche und ihre Aussagekraft
+## 9. Messergebnisse
 
-**Bewegungsmessung:** 240 künstliche Bilder in 1080p mit 30 fps, H.264 mit 6 Mbit/s, dazu ein eigenständig bewegtes Objekt auf rund einem Drittel der Fläche. Der mittlere Fehler lag bei 0,08 Pixeln, 95 % der Bilder lagen unter 0,20 Pixeln.
+Testclips in 1080p mit 30 fps und 6 Mbit/s, mit Gehrhythmus, Handzittern, Verkippung, Unschärfe, Rauschen und einem Passanten. Angegeben ist, wie viel der störenden Beschleunigung übrig bleibt, gegen die bekannte wahre Bewegung gerechnet.
 
-**Glättung:** Sechs Läufe zu je 60 Sekunden mit Gehrhythmus um 1,9 Hz, Handzittern von 3 bis 9 Hz und Schwenks bis 90 % der Bildbreite pro Sekunde.
-
-Beides ist künstliches Material ohne Unschärfe, Rolling Shutter, Tiefe oder Verbindungsabbrüche. Die Versuche zeigen, welche Richtung stimmt. Echte Aufnahmen werden schlechter abschneiden.
-
-## 10. Vorgehen
-
-| Phase | Ergebnis | Fertig, wenn |
+| Szene | Was ruhig sein soll | Rest |
 |---|---|---|
-| **0. Testmaterial** | Kurze Clips der echten Kamera: Stehen, Gehen, Treppe, Schwenk, Nacht, Selfie. Je einmal mit und ohne Kamera-Stabilisierung, über die echte Funkstrecke. | Klar ist, was die Kamera allein leistet |
-| **1. Kern und Testprogramm** | `stabil-core` und `stabil-cli` | Auf allen Clips keine schwarzen Ränder, höchstens 8 ms pro Bild, sichtbar ruhiger als obs-stabilizer |
-| **2. Livebetrieb** | `stabil-obs` oder `stabil-gst` | Vier Stunden Dauerlauf ohne Aussetzer, Ton synchron, Funkabbrüche überstanden |
-| **3. Ausbau nach Bedarf** | Rolling-Shutter-Korrektur, Bewegungsgitter, automatische Personen-Erkennung | Nur bauen, was in den Clips wirklich stört |
+| Stehen und Gehen | Umgebung | 1 % |
+| Schwenk | Umgebung | 11 % |
+| Schneller Schwenk | Umgebung | 22 % |
+| Selfie im Gehen | Person | 4 % |
+| Selfie im Gehen, **ohne** Personen-Bezug | Person | 249 % |
 
-Bewertet wird mit Messwerten (Restbeschleunigung, Anteil am Beschnittanschlag, Rechenzeit) und mit einem Blindvergleich nebeneinander, denn entscheidend ist der Eindruck der Zuschauer.
+Die letzte Zeile zeigt, warum der Personen-Bezug nötig ist: Eine reine Umgebungs-Stabilisierung macht Selfies schlechter.
 
-## 11. Offene Fragen
+**In OBS** (Engine 30.0.2, Linux): Im selben Selfie-Clip sank die Beschleunigung des Gesichts von 5,6 auf 0,2 Pixel je Bild². Einstellungen ändern und Filter umschalten im Betrieb ergab kein schwarzes Bild.
 
-1. Welche Kamera ist es, und lässt sich ihre Stabilisierung im Livestream abschalten?
-2. Was läuft auf dem Streaming-Server: OBS oder etwas anderes, welches Betriebssystem, welche GPU?
-3. Mit welcher Auflösung, Bildrate und Bitrate kommt das Signal an?
-4. Wird überwiegend die Umgebung oder die eigene Person gefilmt?
-5. Soll das Projekt offen lizenziert werden? Ein OBS-Plugin wird üblicherweise unter GPL veröffentlicht, der Kern kann getrennt lizenziert werden.
+**Auf dem Server:** SRT hinein, SRT hinaus, mit einem Verbindungsabbruch dazwischen. Der Ausgang lief durch, nach dem Abbruch ging es mit der Kamera weiter.
+
+**Einschränkung:** Das Material ist künstlich. Es fehlen räumliche Tiefe, Rolling Shutter, Nacht und Kopfdrehungen. Echte Aufnahmen werden schlechter abschneiden.
+
+## 10. Wie es weitergeht
+
+1. **Echte Clips testen** (`stabil file … --compare`): Gehen, Treppe, Schwenk, Nacht, Selfie. Danach Stärke und Selfie-Schwelle nachstellen.
+2. **Dauerlauf** über mehrere Stunden auf dem echten Setup, mit Blick auf Ton und Rechenzeit.
+3. **Ausbau nur nach Bedarf:** Rolling-Shutter-Korrektur, Bewegungsgitter gegen Tiefeneffekte.
+
+Offen ist, unter welcher Lizenz das Projekt stehen soll. OBS-Plugins werden üblicherweise unter GPL veröffentlicht.
